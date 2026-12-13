@@ -1,18 +1,20 @@
 # DJI-FCC-HACK
 
-A simple Android app that forces DJI N1 remotes to FCC
+A simple Android app that sends an FCC-mode command to compatible DJI remotes.
 
 <img src=".github/light.webp" alt="app" width="200"/><img src=".github/dark.webp" alt="app" width="200"/>
 
 > [!WARNING]
-> This only works for drones with DJI N1 remotes. If you have a different remote, this app will not work for you.
+> Results depend on the remote, drone and firmware. Reports include both successes and failures with RC-N1 and RC-N3. Screen-equipped controllers are not supported. Follow local radio and aviation regulations.
+>
+> **There is no known reliable undo.** Some users report FCC mode persists after restarting or refreshing firmware ([#14](https://github.com/M4TH1EU/DJI-FCC-HACK/issues/14), [#28](https://github.com/M4TH1EU/DJI-FCC-HACK/issues/28)). Do not use the app if you may need to restore CE mode.
 
 ## How to use
 
 Download the latest release from the [releases page](https://github.com/M4TH1EU/DJI-FCC-HACK/releases) and install it on your Android device.
 
 > [!IMPORTANT]
-> You need to repeat the following steps every time you turn on the drone and/or remote.
+> The command may need to be repeated after restarting, but some users report it persists. A successful USB write does **not** verify that FCC mode is active.
 
 Then follow these steps:
 
@@ -20,11 +22,11 @@ Then follow these steps:
 2. Connect your phone to the **bottom** USB port of the remote.
 3. Click on 'Send FCC Patch'.
 4. Disconnect your phone from the bottom USB port of the remote and connect it to the **top** USB port.
-5. Enjoy your drone with FCC mode.
+5. Check the Transmission tab in DJI Fly. The app cannot verify whether the drone accepted the command.
 
 ## Compatibility
 
-This app should work on any Android device running Android 8 and above.
+The app supports Android 8 and above. A phone with USB host/OTG support and a USB data cable is required. Some phones require OTG to be enabled in settings.
 
 **Tested on the following drones:**
 
@@ -35,6 +37,10 @@ This app should work on any Android device running Android 8 and above.
 * DJI Neo 2
 * DJI Flip
 * DJI Mini 2 SE
+* DJI Mini 5 Pro with RC-N3 (mixed reports, [#27](https://github.com/M4TH1EU/DJI-FCC-HACK/issues/27), [#21](https://github.com/M4TH1EU/DJI-FCC-HACK/issues/21), [#37](https://github.com/M4TH1EU/DJI-FCC-HACK/issues/37))
+* DJI Lito X1 with RC-N3 (mixed reports, [#34](https://github.com/M4TH1EU/DJI-FCC-HACK/issues/34))
+
+These are community reports, not guarantees for every firmware or phone. Neo 2 users have reported both firmware-dependent failure and persistence after reboot ([#25](https://github.com/M4TH1EU/DJI-FCC-HACK/issues/25), [#28](https://github.com/M4TH1EU/DJI-FCC-HACK/issues/28)).
 > [!WARNING]
 > Many people reported that this hack doesn't work with the Mini 3, if anyone finds a working hack I could take a look at reverse-engineering it. 
 
@@ -62,7 +68,7 @@ No, this app is only available for Android.
 
 ### Does this work on DJI Smart Controller?
 
-No, this app only works with N1 remotes (the ones without a screen).
+Screen-equipped controllers such as RC 2 and RC Pro are not supported. Some RC-N3 users report success, but results are mixed.
 
 ### Does this work on DJI XYZ drone?
 
@@ -74,7 +80,19 @@ This app simply sends a command to the remote to switch to FCC mode over the USB
 
 ### Can I use this app to switch back to CE mode?
 
-No, this app only switches to FCC mode. To switch back to CE, turn off the drone and remote, then power them back on.
+No. Restarting sometimes restores CE, but multiple users report that FCC mode persists even after restarting or refreshing firmware. No reliable reversal is known.
+
+### Does this remove altitude restrictions?
+
+No. The command only attempts to change the radio mode; it does not alter altitude limits.
+
+### The remote is not detected
+
+Connect the powered-on remote's **bottom** port to the phone with an OTG-capable data cable, enable OTG in the phone's settings if available, and grant USB permission. Try toggling OTG, another data cable or another Android phone, then tap refresh. The top port working with DJI Fly does not prove the bottom-port OTG connection works. If Android itself cannot see the device, an app update may not fix the phone's USB host behavior.
+
+### The command was sent but DJI Fly still shows CE
+
+Sending the bytes only confirms a USB write, not that the firmware accepted the command. Check the drone, controller and DJI Fly firmware versions and compare the Transmission tab; some combinations are reported not to work. See [issue triage](ISSUE_TRIAGE.md) for known reports.
 
 ## Goggles Support
 >[!WARNING]

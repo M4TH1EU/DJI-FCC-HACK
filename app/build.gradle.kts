@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "ch.mathieubroillet.djiffchack"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "ch.mathieubroillet.djiffchack"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.1"
+        targetSdk = 37
+        versionCode = 2
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -40,7 +40,7 @@ android {
 }
 
 dependencies {
-    implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
+    implementation("com.github.mik3y:usb-serial-for-android:3.12.0")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -50,6 +50,7 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
+    implementation(libs.androidx.material.icons.core)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -4,6 +4,11 @@ package ch.mathieubroillet.djiffchack
 object Constants {
     private const val PACKAGE = "ch.mathieubroillet.djiffchack"
     const val INTENT_ACTION_GRANT_USB_PERMISSION = "$PACKAGE.USB_PERMISSION"
+    const val DJI_VENDOR_ID = 11427
+    const val DJI_PRODUCT_ID = 4128
+
+    fun isSupportedDevice(vendorId: Int, productId: Int): Boolean =
+        vendorId == DJI_VENDOR_ID && productId == DJI_PRODUCT_ID
 
     // The "magic bytes" that enable FCC mode
     // The credits goes to @galbb from https://mavicpilots.com/threads/mavic-air-2-switch-to-fcc-mode-using-an-android-app.115027/

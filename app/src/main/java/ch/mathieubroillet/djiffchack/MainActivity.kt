@@ -10,7 +10,6 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Bundle
 import android.util.Log
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -46,7 +45,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,126 +55,129 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import ch.mathieubroillet.djiffchack.ui.theme.DJI_FCC_HACK_Theme
 import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.ProbeTable
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 
 class MainActivity : ComponentActivity() {
     private lateinit var usbManager: UsbManager
     private var usbConnected by mutableStateOf(false)
     private var isPatching by mutableStateOf(false)
+    private var statusMessage by mutableStateOf("Connect the remote's bottom USB port with an OTG data cable.")
+    private var permissionPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
 
-        // Register receiver to detect USB plug/unplug events
         val filter = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            addAction(Constants.INTENT_ACTION_GRANT_USB_PERMISSION)
         }
         ContextCompat.registerReceiver(
-            this, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
+            this, usbReceiver, filter, ContextCompat.RECEIVER_EXPORTED
         )
-
-        // Initial check for USB connection
-        refreshUsbConnection()
+        ContextCompat.registerReceiver(
+            this, permissionReceiver, IntentFilter(Constants.INTENT_ACTION_GRANT_USB_PERMISSION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         setContent {
             DJI_FCC_HACK_Theme {
-                MainScreen(usbConnected, ::refreshUsbConnection, ::sendPatch, isPatching)
+                MainScreen(usbConnected, { refreshUsbConnection(true) }, ::sendPatch, isPatching, statusMessage)
             }
         }
+        refreshUsbConnection(savedInstanceState == null)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshUsbConnection(false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        refreshUsbConnection(true)
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         unregisterReceiver(usbReceiver)
+        unregisterReceiver(permissionReceiver)
+        super.onDestroy()
     }
 
-    /**
-     * Refreshes the USB connection status
-     */
-    private fun refreshUsbConnection() {
-        if (usbManager.deviceList.isNotEmpty()) {
-            val device: UsbDevice = usbManager.deviceList.values.first()
-            Log.d("USB_CONNECTION", device.vendorId.toString() + ":" + device.productId.toString())
+    private fun supportedDevice(): UsbDevice? = usbManager.deviceList.values.firstOrNull {
+        Constants.isSupportedDevice(it.vendorId, it.productId)
+    }
 
-            // Check to be sure the device is the initialized DJI Remote (and not another USB device)
-            if (device.productId != 4128) {
-                Log.d("USB_CONNECTION", "Device not supported ${device.productId}")
-                usbConnected = false
-                return
+    private fun refreshUsbConnection(requestPermission: Boolean) {
+        val device = supportedDevice()
+        usbConnected = device != null && usbManager.hasPermission(device)
+        statusMessage = when {
+            device == null -> "Remote not detected. Check the bottom port, data cable and phone OTG setting, then refresh."
+            usbConnected -> "Remote detected. A successful write does not confirm FCC mode."
+            else -> "USB permission needed. Tap refresh to request it."
+        }
+        if (device != null && !usbConnected && requestPermission && !permissionPending) {
+            permissionPending = true
+            requestUsbPermission(device)
+        }
+    }
+
+    private fun sendPatch() {
+        if (isPatching) return
+        val device = supportedDevice()
+        if (device == null || !usbManager.hasPermission(device)) {
+            refreshUsbConnection(false)
+            return
+        }
+        isPatching = true
+        lifecycleScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                try {
+                    val table = ProbeTable().apply {
+                        addProduct(Constants.DJI_VENDOR_ID, Constants.DJI_PRODUCT_ID, CdcAcmSerialDriver::class.java)
+                    }
+                    val driver = UsbSerialProber(table).probeDevice(device)
+                        ?: error("Unsupported USB device")
+                    val port = driver.ports.firstOrNull() ?: error("No serial port found")
+                    val connection = usbManager.openDevice(device) ?: error("Could not open USB device")
+                    try {
+                        port.open(connection)
+                        port.setParameters(19200, 8, 1, UsbSerialPort.PARITY_NONE)
+                        port.write(Constants.BYTES_1, 1000)
+                        port.write(Constants.BYTES_2, 1000)
+                    } finally {
+                        try {
+                            port.close()
+                        } catch (e: Exception) {
+                            Log.w("USB_PATCH", "Error closing serial port", e)
+                        }
+                        connection.close()
+                    }
+                    null
+                } catch (e: Exception) {
+                    Log.e("USB_PATCH", "USB write failed", e)
+                    e.message ?: "Unknown USB error"
+                }
             }
-
-            if (usbManager.openDevice(device) == null) {
-                Log.d("USB_CONNECTION", "Requesting USB Permission")
-                requestUsbPermission(device)
+            isPatching = false
+            refreshUsbConnection(false)
+            statusMessage = if (error == null) {
+                "Command sent. FCC mode is not verified; check DJI Fly's Transmission tab."
             } else {
-                usbConnected = true
+                "Command failed: $error"
             }
-        } else {
-            usbConnected = false
         }
-    }
-
-    /**
-     * Sends the FCC patch to the DJI remote via USB
-     */
-    private fun sendPatch(): Boolean {
-        // At this point, we assume the USB device is connected and we have permission to access it
-        if (!usbConnected) {
-            Toast.makeText(this, "No USB device connected!", Toast.LENGTH_SHORT).show()
-            return false
-        }
-
-        val probeTable = ProbeTable().apply {
-            addProduct(11427, 4128, CdcAcmSerialDriver::class.java)
-
-            // TODO: not sure which device this is, might be the DJI remote before it's connected
-            //  to drone it seems to use a different device once connected to the drone
-            // addProduct(5840, 2174, CdcAcmSerialDriver::class.java)
-        }
-
-        // Retrieve the custom device (DJI remote) with the correct driver from the probe table above
-        val driver = UsbSerialProber(probeTable).probeDevice(usbManager.deviceList.values.first())
-        val deviceConnection = usbManager.openDevice(driver.device)
-        if (deviceConnection == null) {
-            Log.e("USB_PATCH", "Error opening USB device")
-            Toast.makeText(this, "Error opening USB device", Toast.LENGTH_SHORT).show()
-            return false
-        }
-
-        try {
-            val deviceSerialPort = driver.ports.firstOrNull()
-            if (deviceSerialPort == null) {
-                Log.e("USB_PATCH", "Error opening USB port")
-                Toast.makeText(this, "Error opening USB port", Toast.LENGTH_SHORT).show()
-                return false
-            }
-
-            deviceSerialPort.open(deviceConnection)
-            deviceSerialPort.setParameters(19200, 8, 1, UsbSerialPort.PARITY_NONE)
-            deviceSerialPort.write(Constants.BYTES_1, 1000)
-            deviceSerialPort.write(Constants.BYTES_2, 1000)
-
-            Toast.makeText(this, "Patched successfully", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-        }
-
-
-        return true
     }
 
     /**
@@ -194,28 +195,26 @@ class MainActivity : ComponentActivity() {
     }
 
 
-    /**
-     * BroadcastReceiver to handle USB events
-     */
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                    Log.d("USB_EVENT", "USB Device Connected")
-                    refreshUsbConnection()
+                    refreshUsbConnection(true)
                 }
-
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    Log.d("USB_EVENT", "USB Device Disconnected")
-                    refreshUsbConnection()
+                    permissionPending = false
+                    refreshUsbConnection(false)
                 }
+            }
+        }
+    }
 
-                Constants.INTENT_ACTION_GRANT_USB_PERMISSION -> {
-                    if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
-                        Log.d("USB_EVENT", "USB Permission Granted")
-                        refreshUsbConnection()
-                    }
-                }
+    private val permissionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            permissionPending = false
+            refreshUsbConnection(false)
+            if (!intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
+                statusMessage = "USB permission denied. Tap refresh to try again."
             }
         }
     }
@@ -226,11 +225,10 @@ class MainActivity : ComponentActivity() {
 fun MainScreen(
     usbConnected: Boolean,
     onRefresh: () -> Unit,
-    onSendPatch: () -> Boolean,
-    isPatching: Boolean = false
+    onSendPatch: () -> Unit,
+    isPatching: Boolean = false,
+    statusMessage: String = ""
 ) {
-    var buttonText by remember { mutableStateOf("Send FCC Patch") }
-    var buttonEnabled by remember { mutableStateOf(true) }
     val uriHandler = LocalUriHandler.current
 
     Scaffold(topBar = {
@@ -270,7 +268,7 @@ fun MainScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "This app is provided as-is and is not affiliated with DJI. Use at your own risk.",
+                        text = "Not affiliated with DJI. Use at your own risk and obey local radio laws. FCC mode may persist after restarting; there is no known reliable undo.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -304,7 +302,7 @@ fun MainScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Note: You have to repeat the process every time you turn on the remote and/or drone.",
+                        text = "Results vary by firmware. FCC mode may persist after restarting and cannot be reliably undone by this app.",
                         style = MaterialTheme.typography.bodyMedium,
                         fontStyle = FontStyle.Italic
                     )
@@ -336,28 +334,20 @@ fun MainScreen(
                 }
             }
 
+            Text(statusMessage, style = MaterialTheme.typography.bodyMedium)
+
             // Send Patch Button
             Button(
-                onClick = {
-                    buttonEnabled = false
-                    val result = onSendPatch()
-                    buttonText = if (result) "Successfully patched" else "Error patching"
-
-                    CoroutineScope(Dispatchers.Main).launch {
-                        delay(5000)
-                        buttonText = "Send FCC Patch"
-                        buttonEnabled = true
-                    }
-                },
+                onClick = onSendPatch,
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                enabled = usbConnected && !isPatching && buttonEnabled
+                enabled = usbConnected && !isPatching
             ) {
                 Icon(Icons.Default.Build, contentDescription = "Patch")
                 Spacer(Modifier.width(8.dp))
-                Text(buttonText)
+                Text(if (isPatching) "Sending…" else "Send FCC Patch")
             }
 
             // Links
@@ -401,6 +391,6 @@ fun MainScreen(
 @Composable
 fun PreviewMainScreen() {
     DJI_FCC_HACK_Theme{
-        MainScreen(usbConnected = true, onRefresh = {}, onSendPatch = { false }, isPatching = false)
+        MainScreen(usbConnected = true, onRefresh = {}, onSendPatch = {}, isPatching = false)
     }
 }

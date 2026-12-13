@@ -3,9 +3,6 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
-    <uses-feature android:name="android.hardware.usb.accessory" android:required="true"/>
-
-    <uses-permission android:name="android.permission.USB_PERMISSION" />
 
     <application
         android:allowBackup="true"
@@ -18,11 +15,10 @@
         android:theme="@style/Theme.Djiffchack"
         tools:targetApi="31">
 
-        <uses-library android:name="com.android.future.usb.accessory"/>
-
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Djiffchack">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
